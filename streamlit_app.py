@@ -793,6 +793,7 @@ def _smart_query_parts(value):
     return viscosity, remainder
 
 
+# SMART PARTIAL SEARCH: normalized fragments match full product/specification text.
 def _cyclon_free_text_match(product, term):
     term = re.sub(r"[^A-Z0-9]+", "", clean_text(term).upper())
     if not term:
