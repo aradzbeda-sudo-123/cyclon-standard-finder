@@ -55,6 +55,10 @@ def search_cyclon(products, standard):
 
     results = []
     for product in products:
-        if query in product_search_keys(product):
+        keys = product_search_keys(product)
+        # Smart standard matching: a shortened specification should also match
+        # a manufacturer-prefixed standard. Example: DCTF-1 -> BMW DCTF-1.
+        # Punctuation/spaces are already ignored by normalize().
+        if query in keys or (len(query) >= 3 and any(query in key for key in keys)):
             results.append(product)
     return results
