@@ -825,6 +825,12 @@ def build_results(query):
     products = get_cyclon_products()
     viscosity, remainder = _smart_query_parts(query)
 
+    # CYCLON is the manufacturer of every product in this catalogue.
+    # A standalone manufacturer-name query means show all products.
+    # Leave viscosity, SKU and standards searches unchanged.
+    if not viscosity and remainder == "CYCLON":
+        remainder = ""
+
     matches = list(products)
 
     if viscosity:
