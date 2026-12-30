@@ -8,6 +8,7 @@ import requests
 from pathlib import Path
 from urllib.parse import quote_plus, urljoin
 from html.parser import HTMLParser
+from concurrent.futures import ThreadPoolExecutor
 
 from cyclon_engine import load_cyclon_products, search_cyclon
 
@@ -876,7 +877,17 @@ def build_results(query):
     return rows
 
 
-def render_results_table(df):
+def _prepare_cyclon_image(row):
+    """Use exactly the existing product-page image selection and asset loader."""
+    product_page_url = clean_text(row.get("Product Page"))
+    product_name = clean_text(row.get("Product"))
+    product_image_url = cyclon_primary_product_image(product_page_url, product_name)
+    if product_image_url:
+        return cyclon_asset(product_image_url) or product_image_url
+    return ""
+
+
+def render_results_table(df, image_sources):
     """
     Preserve the original table structure:
     Image, Manufacturer, Product, SKU / Size, Viscosity,
@@ -955,19 +966,13 @@ def render_results_table(df):
 
     parts.append("</tr></thead><tbody>")
 
-    for _, row in df.iterrows():
+    for (_, row), image_src in zip(df.iterrows(), image_sources):
         parts.append("<tr>")
 
         product_page_url = clean_text(row.get("Product Page"))
         product_name = clean_text(row.get("Product"))
 
-        product_image_url = cyclon_primary_product_image(
-            product_page_url,
-            product_name,
-        )
-
-        if product_image_url:
-            image_src = cyclon_asset(product_image_url) or product_image_url
+        if image_src:
             image_html = (
                 '<img src="' + html.escape(image_src, quote=True) + '" '
                 'loading="lazy" alt="' + html.escape(product_name, quote=True) + '">'
@@ -1026,6 +1031,46 @@ def render_results_table(df):
     st.markdown("".join(parts), unsafe_allow_html=True)
 
 
+def render_results_progressively(df):
+    """Show the first 10 results without waiting for later image downloads."""
+    total = len(df)
+    if not total:
+        return
+
+    batch_size = 10
+    status = st.status(
+        f"Loading product data and images... 0 of {total}",
+        expanded=False,
+    )
+    try:
+        # Prepare the images for each group concurrently, preserving row order.
+        # Append each table once, outside the collapsible status container.
+        with ThreadPoolExecutor(max_workers=batch_size) as pool:
+            for start in range(0, total, batch_size):
+                batch = df.iloc[start:start + batch_size]
+                image_sources = list(pool.map(
+                    _prepare_cyclon_image, batch.to_dict("records")
+                ))
+                render_results_table(batch, image_sources)
+                displayed = start + len(batch)
+                if displayed < total:
+                    status.update(
+                        label=f"Showing {displayed} of {total} products · still loading...",
+                        state="running",
+                    )
+                else:
+                    status.update(
+                        label=f"✓ Showing all {total} products",
+                        state="complete",
+                    )
+    except Exception:
+        status.update(
+            label="Some results could not be loaded.",
+            state="error",
+        )
+        raise
+
+
 # ============================================================
 # SEARCH FORM
 # ============================================================
@@ -1074,7 +1119,7 @@ if results:
         f"### CYCLON Results ({len(df)})"
     )
 
-    render_results_table(df)
+    render_results_progressively(df)
 
 elif st.session_state.last_standard:
     st.info(
